@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MediMate: medicine reminder</title>
+<meta name="claude:search" content="A simple medicine reminder for older people. Add medicines and times, see today’s list grouped like a pill box, mark doses as taken and call a family member. Large high-contrast text.">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef5f3;--card:#fff;--ink:#102f35;--main:#0b6660;--on:#fff;--sun:#ffd166;--sunink:#2b2100;--line:#8fb0ab;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0d2226;--card:#163238;--ink:#eef8f6;--main:#72d5c8;--on:#06211f;--line:#4d7378}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0d2226;--card:#163238;--ink:#eef8f6;--main:#72d5c8;--on:#06211f;--line:#4d7378}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.5 "Atkinson Hyperlegible",Verdana,sans-serif}
+main{max-width:640px;margin:auto;padding:20px}
+h1{font-size:2.4rem;margin:0}h2{font-size:1.5rem;margin:32px 0 8px}h3{margin:16px 0 6px;font-size:1.15rem}
+.slot{background:var(--card);border:3px solid var(--line);border-radius:18px;padding:0 14px 14px;margin-top:12px}
+.med{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border-top:2px solid var(--line);padding:12px 0}
+.med div{flex:1;min-width:150px;overflow-wrap:anywhere}
+button,.call,input{font:inherit;min-height:56px;border-radius:12px;padding:10px 18px}
+button,.call{background:var(--main);color:var(--on);border:3px solid var(--main);font-weight:700;cursor:pointer;text-decoration:none;display:inline-block;text-align:center}
+button.quiet{background:transparent;color:var(--ink);border-color:var(--line)}
+input{width:100%;background:var(--card);color:var(--ink);border:3px solid var(--line);margin-bottom:12px}
+label{font-weight:700;display:block}
+:focus-visible{outline:4px solid var(--sun);outline-offset:2px}
+#alert{background:var(--sun);color:var(--sunink);border-radius:14px;padding:16px;margin-top:16px;font-weight:700}
+.wide{width:100%}
+</style>
+</head>
+<body>
+<main>
+<h1>MediMate</h1>
+<p id="date"></p>
+<div id="alert" role="alert" hidden></div>
+<h2>Today’s medicines</h2>
+<p id="progress"></p>
+<div id="list"></div>
+
+<h2>Add a medicine</h2>
+<label for="name">Medicine name</label><input id="name" autocomplete="off">
+<label for="time">Time</label><input id="time" type="time">
+<button id="add" class="wide">Add medicine</button>
+<p id="msg" role="status"></p>
+
+<h2>Family contact</h2>
+<div id="contact"></div>
+<label for="who">Name</label><input id="who">
+<label for="phone">Phone number</label><input id="phone" type="tel">
+<button id="save" class="wide quiet">Save contact</button>
+
+<h2>Why MediMate?</h2>
+<p>Many older people find it hard to remember their medicines. MediMate uses large text, clear colours and a few big buttons to make each day’s doses easy to follow.</p>
+<p>Reminders show only while this page is open. Always follow your doctor’s instructions.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let data={meds:[],contact:null};
+try{data=Object.assign(data,JSON.parse(localStorage.getItem('medimate'))||{})}catch(e){}
+const store=()=>{try{localStorage.setItem('medimate',JSON.stringify(data))}catch(e){}};
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+function render(){
+  const now=new Date(),day=now.toDateString();
+  const hm=now.toTimeString().slice(0,5);
+  $('date').textContent=now.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'});
+  const list=$('list');list.textContent='';
+  const meds=[...data.meds].sort((a,b)=>a.time.localeCompare(b.time));
+  [['Morning','00:00','12:00'],['Afternoon','12:00','17:00'],['Evening','17:00','21:00'],['Night','21:00','24:00']].forEach(([title,from,to])=>{
+    const box=el('section','','slot');box.append(el('h3',title));
+    const group=meds.filter(m=>m.time>=from&&m.time<to);
+    if(!group.length)box.append(el('div','No medicines'));
+    group.forEach(m=>{
+      const row=el('div','','med'),info=el('div'),done=m.taken===day;
+      info.append(el('strong',m.name),el('br'),el('span',m.time+(done?' ✓ Taken':'')));
+      const take=el('button',done?'Undo':'Taken',done?'quiet':'');
+      take.onclick=()=>{m.taken=done?'':day;store();render()};
+      const del=el('button','Remove','quiet');
+      del.onclick=()=>{
+        if(del.textContent==='Remove'){del.textContent='Tap again to remove';return}
+        data.meds=data.meds.filter(x=>x!==m);store();render()};
+      row.append(info,take,del);box.append(row);
+    });
+    list.append(box);
+  });
+  const taken=meds.filter(m=>m.taken===day).length;
+  $('progress').textContent=meds.length?taken+' of '+meds.length+' taken':'Add your first medicine below.';
+  const due=meds.filter(m=>m.time<=hm&&m.taken!==day);
+  const text=due.length?'Time to take: '+due.map(m=>m.name).join(', '):'';
+  if($('alert').textContent!==text)$('alert').textContent=text;
+  $('alert').hidden=!text;
+  const c=$('contact');c.textContent='';
+  if(data.contact){const a=el('a','Call '+data.contact.who,'call wide');a.href='tel:'+data.contact.phone.replace(/[^\d+]/g,'');c.append(a)}
+}
+$('add').onclick=()=>{
+  const name=$('name').value.trim(),time=$('time').value;
+  if(!name||!time){$('msg').textContent='Enter both the medicine name and the time.';return}
+  data.meds.push({name,time,taken:''});store();render();
+  $('name').value=$('time').value='';$('msg').textContent='Added '+name+'.';
+};
+$('save').onclick=()=>{
+  const who=$('who').value.trim(),phone=$('phone').value.trim();
+  if(!who||!phone)return;
+  data.contact={who,phone};store();render();$('who').value=$('phone').value='';
+};
+render();
+setInterval(()=>{if(!document.activeElement.closest('#list'))render()},30000);
+</script>
+</body>
+</html>
